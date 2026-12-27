@@ -2,7 +2,7 @@
    Працює офлайн з file:// — без сервера й інтернету. Дані лежать у браузері (localStorage). */
 (function () {
   'use strict';
-  var KEY = 'nmu-systema-demo-v1';
+  var KEY = 'nmu-systema-demo-v2';
   var S; // стан
   var ui = { view: 'home', role: 'admin', deptId: 'd1', studentId: null, week: 'A', schedFor: 'group', schedId: 'g1', listCourse: 3, listFac: 'f1', gradeGroup: 'g1', gradeSubj: 's1', stuFilter: '', stuGroup: '' };
 
@@ -145,11 +145,24 @@
   }
 
   /* ---------- рейтинг і списки ---------- */
+  /* ---------- оцінювання: поточні 2–5 → до 80, підсумковий до 120, разом 200 → ECTS ---------- */
+  function lessonPoints(s) { // бали за одне заняття: «5» = макс/N, «3» = частка×макс/N, «4» посередині, «2» = 0
+    var G = S.settings.grading, n = Math.max(1, s.nLessons || 1), p5 = G.currentMax / n, p3 = G.currentMax * G.threePct / n;
+    return { 5: p5, 4: (p5 + p3) / 2, 3: p3, 2: 0 };
+  }
+  function ectsOf(total) { var t = S.settings.grading.ects; for (var i = 0; i < t.length; i++) if (total >= t[i].min) return t[i]; return t[t.length - 1]; }
+  function subjectResult(st, s) {
+    var G = S.settings.grading, pts = lessonPoints(s), row = (st.cur && st.cur[s.id]) || [], cur = 0, cnt = 0, sum5 = 0;
+    row.forEach(function (v) { if (v) { cur += pts[v] || 0; cnt++; sum5 += v; } });
+    cur = Math.min(G.currentMax, Math.round(cur * 10) / 10);
+    var ex = st.exam && st.exam[s.id] != null ? st.exam[s.id] : null, total = Math.round((cur + (ex || 0)) * 10) / 10, e = ectsOf(total);
+    return { avg5: cnt ? Math.round(sum5 / cnt * 100) / 100 : null, cur: cur, exam: ex, total: total, ects: e.ects, nat: e.nat, pass: ex != null && total >= G.passTotal };
+  }
   function studentStats(st) {
     var g = byId(S.groups, st.groupId), cfg = S.settings.stip;
     var subs = S.subjects.filter(function (s) { return s.course === g.course; });
     var sum = 0, n = 0, debts = [];
-    subs.forEach(function (s) { var v = st.grades[s.id]; if (v == null || v < cfg.passMin) debts.push(s.name); if (v != null) { sum += v; n++; } });
+    subs.forEach(function (s) { var rs = subjectResult(st, s); if (!rs.pass) debts.push(s.name); sum += rs.total; n++; });
     var avg = n ? sum / n : 0;
     var bonus = Math.min(st.bonus || 0, cfg.maxScore * cfg.bonusMaxShare);
     var rating = round1(avg * cfg.successWeight + bonus);
@@ -277,8 +290,8 @@
       '<label>Нове значення <input id="rqV"></label><label>Підстава (документ) <input id="rqD" placeholder="напр. свідоцтво про зміну імені №…"></label>' +
       '<button id="rqGo" class="pri">' + (staff ? 'Змінити і записати в журнал' : 'Подати заявку') + '</button></div>' +
       '<h3>Заявки</h3>' + (pend.length ? '<ul>' + pend.map(function (r) { return '<li>' + esc(r.fieldLabel) + ': «' + esc(r.oldV) + '» → «' + esc(r.newV) + '» — <b>' + r.status + '</b></li>'; }).join('') + '</ul>' : '<p class="muted">Немає.</p>') +
-      '</div><div><h3>Успішність (' + g.course + ' курс)</h3><table><thead><tr><th>Предмет</th><th>Бал (з 200)</th></tr></thead><tbody>' +
-      S.subjects.filter(function (s) { return s.course === g.course; }).map(function (s) { var v = st.grades[s.id]; return '<tr><td>' + esc(s.name) + ((st.retake || []).indexOf(s.id) >= 0 ? ' <span class="tag">перескладання</span>' : '') + '</td><td class="' + (v == null || v < S.settings.stip.passMin ? 'bad' : '') + '">' + (v == null ? '—' : v) + '</td></tr>'; }).join('') +
+      '</div><div><h3>Успішність (' + g.course + ' курс)</h3><table><thead><tr><th>Предмет</th><th>Сер. поточна (2–5)</th><th>Поточні (з 80)</th><th>Підсумковий (з 120)</th><th>Разом (з 200)</th><th>ECTS</th></tr></thead><tbody>' +
+      S.subjects.filter(function (s) { return s.course === g.course; }).map(function (s) { var rs = subjectResult(st, s); return '<tr><td>' + esc(s.name) + ((st.retake || []).indexOf(s.id) >= 0 ? ' <span class="tag">перескладання</span>' : '') + '</td><td>' + (rs.avg5 == null ? '—' : rs.avg5) + '</td><td>' + rs.cur + '</td><td>' + (rs.exam == null ? '—' : rs.exam) + '</td><td class="' + (rs.pass ? '' : 'bad') + '"><b>' + rs.total + '</b></td><td>' + rs.ects + '</td></tr>'; }).join('') +
       '</tbody></table><p>Середній бал: <b>' + x.avg + '</b> · додаткові бали: <b>' + x.bonus + '</b> · рейтинговий бал: <b>' + x.rating + '</b></p>' +
       '<h3>Історія змін</h3>' + (hist.length ? '<ul class="hist">' + hist.map(function (e) { return '<li>' + e.ts + ' · ' + esc(e.payload.fieldLabel) + ': «' + esc(e.payload.oldV) + '» → «' + esc(e.payload.newV) + '» · ' + esc(e.payload.doc) + ' <code>' + e.hash.slice(0, 10) + '…</code></li>'; }).join('') + '</ul>' : '<p class="muted">Змін ще не було.</p>') +
       '</div></div>';
@@ -319,35 +332,58 @@
     var subs = S.subjects.filter(function (s) { return s.course === g.course; });
     var s = byId(S.subjects, ui.gradeSubj); if (!s || s.course !== g.course) { s = subs[0]; ui.gradeSubj = s.id; }
     var editable = can('editGrades') && (ui.role === 'admin' || s.deptId === ui.deptId);
-    var sts = S.students.filter(function (x) { return x.groupId === g.id; });
+    var sts = S.students.filter(function (x) { return x.groupId === g.id; }), G = S.settings.grading, pts = lessonPoints(s), dis = editable ? '' : ' disabled';
+    var head = '<th>Студент</th>'; for (var k = 0; k < s.nLessons; k++) head += '<th class="ls">' + (k + 1) + '</th>';
+    head += '<th>Поточні (з ' + G.currentMax + ')</th><th>Підсумковий (з ' + G.examMax + ')</th><th>Разом (з 200)</th><th>ECTS</th><th>Перескладання</th>';
     return '<h2>Оцінки</h2><div class="bar"><select id="grG">' + opts(S.groups, g.id) + '</select> <select id="grS">' + opts(subs, s.id) + '</select>' +
-      (editable ? '' : ' <span class="muted">Лише перегляд: вносить кафедра «' + esc(byId(S.departments, s.deptId).name) + '».</span>') + '</div>' +
-      '<table><thead><tr><th>Студент</th><th>Бал (0–200)</th><th>Перескладання</th></tr></thead><tbody>' +
-      sts.map(function (st) { var v = st.grades[s.id]; return '<tr><td>' + esc(fio(st)) + '</td><td><input type="number" min="0" max="200" data-gr="' + st.id + '" value="' + (v == null ? '' : v) + '"' + (editable ? '' : ' disabled') + '></td><td><input type="checkbox" data-rt="' + st.id + '"' + ((st.retake || []).indexOf(s.id) >= 0 ? ' checked' : '') + (editable ? '' : ' disabled') + '></td></tr>'; }).join('') +
-      '</tbody></table><p class="muted">Прохідний бал у демо: ' + S.settings.stip.passMin + ' (змінюється в Налаштуваннях). Кожна зміна оцінки йде в журнал.</p>';
+      (editable ? '' : ' <span class="muted">Лише перегляд: вносить кафедра «' + esc(byId(S.departments, s.deptId).name) + '».</span>') + ' <button id="grCsv">CSV</button></div>' +
+      '<p class="muted">Поточні оцінки на кожному з ' + s.nLessons + ' занять за 5-бальною шкалою. Одне заняття: «5» = ' + round2(pts[5]) + ', «4» = ' + round2(pts[4]) + ', «3» = ' + round2(pts[3]) + ', «2» = 0 балів. Зараховано від ' + G.passTotal + ' балів (E).</p>' +
+      '<div class="scroll"><table class="grades"><thead><tr>' + head + '</tr></thead><tbody>' +
+      sts.map(function (st) {
+        var row = (st.cur && st.cur[s.id]) || [], rs = subjectResult(st, s), cells = '';
+        for (var k = 0; k < s.nLessons; k++) cells += '<td class="ls"><select data-cl="' + st.id + '" data-k="' + k + '"' + dis + '>' + ['', 5, 4, 3, 2].map(function (v) { return '<option value="' + v + '"' + (row[k] === v || (v === '' && !row[k]) ? ' selected' : '') + '>' + (v === '' ? '·' : v) + '</option>'; }).join('') + '</select></td>';
+        return '<tr><td>' + esc(fio(st)) + '</td>' + cells + '<td>' + rs.cur + '</td><td><input type="number" class="n" min="0" max="' + G.examMax + '" data-ex="' + st.id + '" value="' + (rs.exam == null ? '' : rs.exam) + '"' + dis + '></td><td class="' + (rs.pass ? '' : 'bad') + '"><b>' + rs.total + '</b></td><td>' + rs.ects + ' · ' + rs.nat + '</td><td><input type="checkbox" data-rt="' + st.id + '"' + ((st.retake || []).indexOf(s.id) >= 0 ? ' checked' : '') + dis + '></td></tr>';
+      }).join('') +
+      '</tbody></table></div><p class="muted">Шкала ECTS і правило перерахунку змінюються в Налаштуваннях. Кожна зміна оцінки йде в журнал.</p>';
   };
+  function round2(x) { return Math.round(x * 100) / 100; }
   AFTER.grades = function () {
     $('#grG').onchange = function (e) { ui.gradeGroup = e.target.value; render(); };
     $('#grS').onchange = function (e) { ui.gradeSubj = e.target.value; render(); };
-    document.querySelectorAll('[data-gr]').forEach(function (i) { i.onchange = function () {
-      var st = byId(S.students, i.dataset.gr), old = st.grades[ui.gradeSubj], v = i.value === '' ? null : Math.max(0, Math.min(200, parseInt(i.value, 10)));
-      st.grades[ui.gradeSubj] = v; addLedger('оцінка', { studentId: st.id, fieldLabel: 'Оцінка: ' + byId(S.subjects, ui.gradeSubj).name, oldV: old, newV: v, doc: 'відомість кафедри' }); toast('Збережено');
+    var subj = byId(S.subjects, ui.gradeSubj);
+    document.querySelectorAll('[data-cl]').forEach(function (i) { i.onchange = function () {
+      var st = byId(S.students, i.dataset.cl), k = +i.dataset.k; st.cur = st.cur || {}; var row = st.cur[subj.id] = st.cur[subj.id] || [];
+      var old = row[k] || null, v = i.value === '' ? null : +i.value; row[k] = v;
+      addLedger('поточна оцінка', { studentId: st.id, fieldLabel: subj.name + ', заняття ' + (k + 1), oldV: old, newV: v, doc: 'журнал кафедри' }); render();
+    }; });
+    document.querySelectorAll('[data-ex]').forEach(function (i) { i.onchange = function () {
+      var st = byId(S.students, i.dataset.ex); st.exam = st.exam || {}; var old = st.exam[subj.id], v = i.value === '' ? null : Math.max(0, Math.min(S.settings.grading.examMax, parseFloat(i.value)));
+      st.exam[subj.id] = v; addLedger('підсумковий контроль', { studentId: st.id, fieldLabel: subj.name + ': підсумковий', oldV: old, newV: v, doc: 'відомість кафедри' }); render();
     }; });
     document.querySelectorAll('[data-rt]').forEach(function (i) { i.onchange = function () {
       var st = byId(S.students, i.dataset.rt); st.retake = (st.retake || []).filter(function (x) { return x !== ui.gradeSubj; }); if (i.checked) st.retake.push(ui.gradeSubj); save();
     }; });
+    $('#grCsv').onclick = function () {
+      var g = byId(S.groups, ui.gradeGroup), hdr = ['ПІБ']; for (var k = 0; k < subj.nLessons; k++) hdr.push('Заняття ' + (k + 1));
+      hdr = hdr.concat(['Поточні', 'Підсумковий', 'Разом', 'ECTS', 'Національна']);
+      download('vidomist-' + g.name + '-' + subj.id + '.csv', csv([hdr].concat(S.students.filter(function (x) { return x.groupId === g.id; }).map(function (st) {
+        var rs = subjectResult(st, subj), row = (st.cur && st.cur[subj.id]) || [], out = [fio(st)];
+        for (var k = 0; k < subj.nLessons; k++) out.push(row[k] || '');
+        return out.concat([rs.cur, rs.exam == null ? '' : rs.exam, rs.total, rs.ects, rs.nat]);
+      }))));
+    };
   };
 
   /* --- предмети --- */
   VIEWS.subjects = function () {
     return '<h2>Предмети</h2><p class="lead">Потреба в годинах рахується сама: лекції один раз на потік (факультет), практичні — на кожну групу курсу. Звідси й потрібні ставки.</p>' +
-      '<table><thead><tr><th>Предмет</th><th>Кафедра</th><th>Курс</th><th>ECTS</th><th>Лекції, год/потік</th><th>Практичні, год/групу</th><th>Контроль</th><th>Форма</th><th>Груп</th><th>Потрібно годин</th><th>Потрібно ставок</th></tr></thead><tbody>' +
+      '<table><thead><tr><th>Предмет</th><th>Кафедра</th><th>Курс</th><th>ECTS</th><th>Лекції, год/потік</th><th>Практичні, год/групу</th><th>Занять</th><th>Контроль</th><th>Форма</th><th>Груп</th><th>Потрібно годин</th><th>Потрібно ставок</th></tr></thead><tbody>' +
       S.subjects.map(function (s) { var n = subjectNeed(s), ed = canEditSubject(s) ? '' : ' disabled';
         return '<tr><td>' + esc(s.name) + '</td><td>' + esc(byId(S.departments, s.deptId).name) + '</td><td>' + s.course + '</td><td>' + s.credits +
-          '</td><td><input type="number" class="n" data-sub="' + s.id + '" data-k="lecH" value="' + s.lecH + '"' + ed + '></td><td><input type="number" class="n" data-sub="' + s.id + '" data-k="pracH" value="' + s.pracH + '"' + ed + '></td><td>' + s.control + '</td><td>' + s.mode + '</td><td>' + n.groups + '</td><td>' + n.hours + '</td><td><b>' + n.stavky + '</b></td></tr>'; }).join('') +
+          '</td><td><input type="number" class="n" data-sub="' + s.id + '" data-k="lecH" value="' + s.lecH + '"' + ed + '></td><td><input type="number" class="n" data-sub="' + s.id + '" data-k="pracH" value="' + s.pracH + '"' + ed + '></td><td><input type="number" class="n" data-sub="' + s.id + '" data-k="nLessons" value="' + s.nLessons + '"' + ed + '></td><td>' + s.control + '</td><td>' + s.mode + '</td><td>' + n.groups + '</td><td>' + n.hours + '</td><td><b>' + n.stavky + '</b></td></tr>'; }).join('') +
       '</tbody></table><p class="muted">Ставки = години ÷ (норма на ставку × частка семестру) = години ÷ (' + S.settings.loadNorm + ' × ' + S.settings.semesterShare + ').</p>';
   };
-  AFTER.subjects = function () { document.querySelectorAll('[data-sub]').forEach(function (i) { i.onchange = function () { byId(S.subjects, i.dataset.sub)[i.dataset.k] = Math.max(0, parseInt(i.value, 10) || 0); save(); render(); }; }); };
+  AFTER.subjects = function () { document.querySelectorAll('[data-sub]').forEach(function (i) { i.onchange = function () { byId(S.subjects, i.dataset.sub)[i.dataset.k] = Math.max(i.dataset.k === 'nLessons' ? 1 : 0, parseInt(i.value, 10) || 0); save(); render(); }; }); };
 
   /* --- розклад --- */
   VIEWS.schedule = function () {
@@ -518,8 +554,10 @@
       '</table><button id="bAdd">+ пара</button> <button id="bDel">− пара</button>' +
       '<h3>Семестр</h3>' + num('semesterStart', 'Початок семестру (тиждень А)', s.semesterStart, 'date') + num('today', 'Дата для демо', s.today, 'date') + num('semesterWeeks', 'Тижнів у семестрі', s.semesterWeeks) + num('hoursPerPair', 'Академ. годин у парі', s.hoursPerPair) +
       '<h3>Навантаження</h3>' + num('loadNorm', 'Норма годин на 1 ставку за рік', s.loadNorm) + num('semesterShare', 'Частка семестру', s.semesterShare) +
-      '</div><div><h3>Стипендія</h3>' + num('stip.share', 'Частка стипендіатів (0–1)', st.share) + num('stip.successWeight', 'Вага успішності', st.successWeight) + num('stip.bonusMaxShare', 'Додаткові бали, частка максимуму', st.bonusMaxShare) + num('stip.maxScore', 'Максимальний бал', st.maxScore) + num('stip.passMin', 'Прохідний бал', st.passMin) + num('stip.raisedShare', 'Підвищена: частка рейтингу', st.raisedShare) + num('stip.raisedMin', 'Підвищена: мінімальний бал', st.raisedMin) +
+      '</div><div><h3>Стипендія</h3>' + num('stip.share', 'Частка стипендіатів (0–1)', st.share) + num('stip.successWeight', 'Вага успішності', st.successWeight) + num('stip.bonusMaxShare', 'Додаткові бали, частка максимуму', st.bonusMaxShare) + num('stip.maxScore', 'Максимальний бал', st.maxScore) + num('stip.raisedShare', 'Підвищена: частка рейтингу', st.raisedShare) + num('stip.raisedMin', 'Підвищена: мінімальний бал', st.raisedMin) +
       '<label class="chk"><input type="checkbox" id="exR"' + (st.excludeRetake ? ' checked' : '') + '> Перескладання позбавляє права на стипендію</label>' +
+      '<h3>Оцінювання</h3>' + num('grading.currentMax', 'Поточний контроль, максимум', s.grading.currentMax) + num('grading.examMax', 'Підсумковий контроль, максимум', s.grading.examMax) + num('grading.threePct', '«3» як частка максимуму', s.grading.threePct) + num('grading.passTotal', 'Мінімум для зарахування (E)', s.grading.passTotal) +
+      '<table class="small"><thead><tr><th>ECTS</th><th>Від балів</th><th>Національна</th></tr></thead><tbody>' + s.grading.ects.map(function (e, i) { return '<tr><td>' + e.ects + '</td><td><input type="number" class="n" data-ect="' + i + '" value="' + e.min + '"></td><td>' + e.nat + '</td></tr>'; }).join('') + '</tbody></table>' +
       '<h3>Переведення</h3>' + num('transfer.maxDebts', 'Найбільше боргів для умовного переведення', s.transfer.maxDebts) + num('transfer.deadline', 'Термін ліквідації боргів', s.transfer.deadline, 'date') +
       '<h3>Робоча комунікація</h3><label class="kvl">Офіційний месенджер <select id="cmO">' + ['WhatsApp', 'Signal', 'Пошта закладу'].map(function (o) { return '<option' + (o === s.comms.official ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select></label>' +
       '<label class="chk"><input type="checkbox" id="cmT"' + (s.comms.noTelegram ? ' checked' : '') + '> Telegram для робочих питань не використовується</label>' +
@@ -534,6 +572,7 @@
       var path = i.dataset.set.split('.'), o = S.settings; while (path.length > 1) o = o[path.shift()];
       o[path[0]] = i.type === 'number' ? parseFloat(i.value) : i.value; save(); toast('Збережено');
     }; });
+    document.querySelectorAll('[data-ect]').forEach(function (i) { i.onchange = function () { S.settings.grading.ects[+i.dataset.ect].min = parseFloat(i.value) || 0; save(); toast('Збережено'); }; });
     $('#exR').onchange = function (e) { S.settings.stip.excludeRetake = e.target.checked; save(); };
     $('#cmO').onchange = function (e) { var old = S.settings.comms.official; S.settings.comms.official = e.target.value; addLedger('зміна офіційного месенджера', { oldV: old, newV: e.target.value }); toast('Збережено'); };
     $('#cmT').onchange = function (e) { S.settings.comms.noTelegram = e.target.checked; addLedger('правило про Telegram', { newV: e.target.checked ? 'не використовується' : 'дозволено' }); toast('Збережено'); };
@@ -546,7 +585,7 @@
   function reset() { S = makeDemoData(); buildDemoSchedule(); save(); ui.studentId = S.students[0].id; }
   function init() {
     try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
-    if (!S || S.version !== 1) reset();
+    if (!S || S.version !== 2) reset();
     if (!S.settings.comms) { S.settings.comms = { official: 'WhatsApp', noTelegram: true }; save(); }
     ui.studentId = S.students[0].id;
     $('#role').innerHTML = Object.keys(ROLES).map(function (k) { return '<option value="' + k + '">' + ROLES[k] + '</option>'; }).join('');
